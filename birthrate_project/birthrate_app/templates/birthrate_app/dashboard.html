@@ -1,0 +1,295 @@
+{% extends "birthrate_app/base.html" %}
+{% block title %}Dashboard — Birth Rate Analysis{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Global Birth Rate Analysis</h1>
+  <p>Births per 1,000 population · {{ summary.year_range }} · {{ summary.total_countries }} countries</p>
+</div>
+
+<!-- STAT ROW -->
+<div class="stat-grid">
+  <div class="stat">
+    <div class="stat-label">Global Average</div>
+    <div class="stat-value">{{ summary.global_avg }}</div>
+    <div class="stat-sub">per 1,000 pop · {{ summary.latest_year }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Median</div>
+    <div class="stat-value">{{ summary.global_median }}</div>
+    <div class="stat-sub">births per 1,000</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Highest Rate</div>
+    <div class="stat-value">{{ summary.highest_rate }}</div>
+    <div class="stat-sub">{{ summary.highest_country }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Lowest Rate</div>
+    <div class="stat-value">{{ summary.lowest_rate }}</div>
+    <div class="stat-sub">{{ summary.lowest_country }}</div>
+  </div>
+  <div class="stat">
+    <div class="stat-label">Total Records</div>
+    <div class="stat-value">{{ summary.total_records }}</div>
+    <div class="stat-sub">observations</div>
+  </div>
+</div>
+
+<!-- TREND + REGIONAL -->
+<div class="grid-2 section">
+  <div class="card">
+    <div class="card-title">Birth Rate Trends</div>
+    <div class="controls">
+      <select id="trendCountry" multiple size="1" style="min-width:140px">
+        {% for c in countries %}
+        <option value="{{ c.id }}">{{ c.name }}</option>
+        {% endfor %}
+      </select>
+      <select id="trendStart">
+        {% for y in years %}<option value="{{ y }}" {% if y == 2000 %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+      <select id="trendEnd">
+        {% for y in years %}<option value="{{ y }}" {% if forloop.last %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+      <button onclick="updateTrend()">Update</button>
+    </div>
+    <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Regional Averages</div>
+    <div class="controls">
+      <select id="regionalYear">
+        {% for y in years reversed %}<option value="{{ y }}" {% if forloop.first %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+      <button onclick="updateRegional()">Update</button>
+    </div>
+    <div class="chart-wrap"><canvas id="regionalChart"></canvas></div>
+  </div>
+</div>
+
+<!-- GDP SCATTER + DECADE -->
+<div class="grid-2 section">
+  <div class="card">
+    <div class="card-title">GDP per Capita vs Birth Rate</div>
+    <div class="chart-wrap"><canvas id="scatterChart"></canvas></div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Decade Averages</div>
+    <div class="chart-wrap"><canvas id="decadeChart"></canvas></div>
+  </div>
+</div>
+
+<!-- TOP / BOTTOM -->
+<div class="grid-2 section">
+  <div class="card">
+    <div class="card-title">Highest Birth Rates · {{ summary.latest_year }}</div>
+    <div class="rank-list" id="topList">
+      {% for r in top_countries %}
+      <div class="rank-item">
+        <span class="rank-num">{{ forloop.counter }}</span>
+        <div class="rank-bar-wrap">
+          <div class="rank-name">{{ r.country__name }} <span class="badge badge-high">{{ r.country__region }}</span></div>
+          <div class="rank-bar" style="width:{{ r.birth_rate|floatformat:0 }}%"></div>
+        </div>
+        <span class="rank-val">{{ r.birth_rate }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Lowest Birth Rates · {{ summary.latest_year }}</div>
+    <div class="rank-list">
+      {% for r in bottom_countries %}
+      <div class="rank-item">
+        <span class="rank-num">{{ forloop.counter }}</span>
+        <div class="rank-bar-wrap">
+          <div class="rank-name">{{ r.country__name }} <span class="badge badge-low">{{ r.country__region }}</span></div>
+          <div class="rank-bar" style="width:{{ r.birth_rate|floatformat:0 }}%; background:#2d6a4f"></div>
+        </div>
+        <span class="rank-val">{{ r.birth_rate }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<script>
+const PALETTE = [
+  '#2d6a4f','#52b788','#95d5b2','#1b4332','#40916c',
+  '#b7e4c7','#74c69d','#d8f3dc','#081c15','#1b7a4f',
+];
+
+const CHART_DEFAULTS = {
+  font: { family: "'DM Mono', monospace", size: 11 },
+  color: '#8a877f',
+};
+Chart.defaults.font = CHART_DEFAULTS.font;
+Chart.defaults.color = CHART_DEFAULTS.color;
+
+function gridOpts() {
+  return { color: '#e8e6e0', drawTicks: false };
+}
+function tickOpts() {
+  return { padding: 8 };
+}
+
+// ----- TREND CHART -----
+let trendChart;
+const initialTrend = {{ trend_data|safe }};
+
+function buildTrendDatasets(data) {
+  return Object.entries(data).map(([name, points], i) => ({
+    label: name,
+    data: points.map(p => ({ x: p.year, y: p.rate })),
+    borderColor: PALETTE[i % PALETTE.length],
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    pointRadius: 0,
+    tension: 0.3,
+  }));
+}
+
+function initTrend() {
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  trendChart = new Chart(ctx, {
+    type: 'line',
+    data: { datasets: buildTrendDatasets(initialTrend) },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, padding: 12 } } },
+      scales: {
+        x: { type: 'linear', min: 2000, max: 2023, grid: gridOpts(), ticks: tickOpts() },
+        y: { grid: gridOpts(), ticks: tickOpts(), title: { display: true, text: 'births / 1k pop' } },
+      },
+    }
+  });
+}
+
+async function updateTrend() {
+  const sel = document.getElementById('trendCountry');
+  const ids = Array.from(sel.selectedOptions).map(o => o.value);
+  const start = document.getElementById('trendStart').value;
+  const end = document.getElementById('trendEnd').value;
+  let url = `/api/trend/?start=${start}&end=${end}`;
+  ids.forEach(id => url += `&countries=${id}`);
+  const res = await fetch(url);
+  const data = await res.json();
+  trendChart.data.datasets = buildTrendDatasets(data);
+  trendChart.update();
+}
+
+// ----- REGIONAL CHART -----
+let regionalChart;
+const initialRegional = {{ regional_data|safe }};
+
+function buildRegional(data) {
+  const labels = Object.keys(data);
+  const values = Object.values(data);
+  return { labels, values };
+}
+
+function initRegional() {
+  const ctx = document.getElementById('regionalChart').getContext('2d');
+  const { labels, values } = buildRegional(initialRegional);
+  regionalChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        data: values,
+        backgroundColor: PALETTE.slice(0, labels.length),
+        borderRadius: 2,
+        borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { display: false }, ticks: { ...tickOpts(), maxRotation: 30 } },
+        y: { grid: gridOpts(), ticks: tickOpts() },
+      },
+    }
+  });
+}
+
+async function updateRegional() {
+  const year = document.getElementById('regionalYear').value;
+  const res = await fetch(`/api/regional/?year=${year}`);
+  const data = await res.json();
+  const { labels, values } = buildRegional(data);
+  regionalChart.data.labels = labels;
+  regionalChart.data.datasets[0].data = values;
+  regionalChart.update();
+}
+
+// ----- SCATTER CHART -----
+function initScatter() {
+  const raw = {{ correlation_data|safe }};
+  const regions = [...new Set(raw.map(p => p.region))];
+  const datasets = regions.map((region, i) => ({
+    label: region,
+    data: raw.filter(p => p.region === region).map(p => ({ x: p.gdp, y: p.birth_rate, label: p.country })),
+    backgroundColor: PALETTE[i % PALETTE.length] + 'cc',
+    pointRadius: 5,
+    pointHoverRadius: 7,
+  }));
+  const ctx = document.getElementById('scatterChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'scatter',
+    data: { datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 8, padding: 10 } },
+        tooltip: {
+          callbacks: {
+            label: ctx => `${ctx.raw.label}: GDP $${ctx.raw.x.toLocaleString()} · ${ctx.raw.y} births`
+          }
+        }
+      },
+      scales: {
+        x: { grid: gridOpts(), ticks: tickOpts(), title: { display: true, text: 'GDP per capita (USD)' } },
+        y: { grid: gridOpts(), ticks: tickOpts(), title: { display: true, text: 'births / 1k pop' } },
+      },
+    }
+  });
+}
+
+// ----- DECADE CHART -----
+function initDecade() {
+  const raw = {{ decade_data|safe }};
+  const ctx = document.getElementById('decadeChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: Object.keys(raw),
+      datasets: [{
+        label: 'Avg birth rate',
+        data: Object.values(raw),
+        backgroundColor: '#2d6a4f',
+        borderRadius: 2,
+        borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { display: false }, ticks: tickOpts() },
+        y: { grid: gridOpts(), ticks: tickOpts(), title: { display: true, text: 'births / 1k' } },
+      },
+    }
+  });
+}
+
+initTrend();
+initRegional();
+initScatter();
+initDecade();
+</script>
+{% endblock %}

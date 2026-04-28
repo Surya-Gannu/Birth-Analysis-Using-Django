@@ -1,0 +1,75 @@
+{% extends "birthrate_app/base.html" %}
+{% block title %}Records — Birth Rate Analysis{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <h1>Data Records</h1>
+  <p>Filter and explore raw birth rate observations</p>
+</div>
+
+<div class="card">
+  <form method="get" style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:1.25rem;">
+    <select name="country" onchange="this.form.submit()">
+      <option value="">All countries</option>
+      {% for c in countries %}
+      <option value="{{ c.name }}" {% if c.name == country_filter %}selected{% endif %}>{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <select name="year" onchange="this.form.submit()">
+      <option value="">All years</option>
+      {% for y in years %}
+      <option value="{{ y }}" {% if y|stringformat:"s" == year_filter %}selected{% endif %}>{{ y }}</option>
+      {% endfor %}
+    </select>
+    {% if country_filter or year_filter %}
+    <a href="/records/" style="font-family:var(--mono); font-size:0.75rem; color:var(--muted); line-height:2.1; text-decoration:none;">✕ clear</a>
+    {% endif %}
+    <div style="flex:1; text-align:right; font-family:var(--mono); font-size:0.72rem; color:var(--muted); line-height:2.4">
+      {{ records|length }} records shown
+    </div>
+  </form>
+
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>Country</th>
+          <th>Region</th>
+          <th>Year</th>
+          <th>Birth Rate</th>
+          <th>Fertility</th>
+          <th>Infant Mort.</th>
+          <th>Life Exp.</th>
+          <th>GDP / capita</th>
+          <th>Urban %</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in records %}
+        <tr>
+          <td>{{ r.country.name }}</td>
+          <td><span class="badge">{{ r.country.region }}</span></td>
+          <td class="td-mono">{{ r.year }}</td>
+          <td class="td-mono">
+            {% if r.birth_rate > 35 %}
+              <span style="color:#c0392b; font-weight:500">{{ r.birth_rate }}</span>
+            {% elif r.birth_rate < 10 %}
+              <span style="color:#2d6a4f; font-weight:500">{{ r.birth_rate }}</span>
+            {% else %}
+              {{ r.birth_rate }}
+            {% endif %}
+          </td>
+          <td class="td-mono">{% if r.fertility_rate %}{{ r.fertility_rate }}{% else %}—{% endif %}</td>
+          <td class="td-mono">{% if r.infant_mortality %}{{ r.infant_mortality }}{% else %}—{% endif %}</td>
+          <td class="td-mono">{% if r.life_expectancy %}{{ r.life_expectancy }}{% else %}—{% endif %}</td>
+          <td class="td-mono">{% if r.gdp_per_capita %}${{ r.gdp_per_capita|floatformat:0 }}{% else %}—{% endif %}</td>
+          <td class="td-mono">{% if r.urbanization_rate %}{{ r.urbanization_rate }}%{% else %}—{% endif %}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" style="text-align:center; color:var(--muted); padding:2rem; font-family:var(--mono); font-size:0.8rem;">No records found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
